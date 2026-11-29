@@ -5,12 +5,38 @@ from typing import TypeAlias, TypeVar, overload
 
 import questionary
 
-from nclutils.constants import CHOICE_STYLE
-
 V = TypeVar("V", bound=Path | str | int | float | bool)
 T = TypeVar("T")
 ConfigTuple: TypeAlias = tuple[str, T]
 ConfigDict: TypeAlias = dict[str, T]
+
+CHOICE_STYLE = questionary.Style(
+    [
+        ("highlighted", ""),  # hover state
+        ("selected", "bold noreverse"),
+        ("instruction", "fg:#c5c5c5"),
+        ("text", "fg:#c5c5c5"),
+    ]
+)
+
+
+def _to_questionary_choice(choice: V | ConfigTuple[T] | ConfigDict[T]) -> questionary.Choice:
+    """Convert one accepted choice shape into a questionary choice with a display title.
+
+    Args:
+        choice: A plain value, a `(title, value)` tuple, or a single-key `{title: value}` dict.
+
+    Returns:
+        The questionary choice that shows the title and returns the value.
+    """
+    if isinstance(choice, Path):
+        return questionary.Choice(title=choice.name, value=choice)
+    if isinstance(choice, tuple):
+        return questionary.Choice(title=choice[0], value=choice[1])
+    if isinstance(choice, dict):
+        title, value = next(iter(choice.items()))
+        return questionary.Choice(title=title, value=value)
+    return questionary.Choice(title=str(choice), value=choice)
 
 
 @overload
@@ -61,22 +87,10 @@ def choose_one_from_list(
     if not choices:
         return None
 
-    select_list = []
-
-    for c in choices:
-        if isinstance(c, Path):
-            select_list.append(questionary.Choice(title=c.name, value=c))
-        elif isinstance(c, tuple):
-            select_list.append(questionary.Choice(title=c[0], value=c[1]))
-        elif isinstance(c, dict):
-            key = next(iter(c.keys()))
-            value = c[key]
-            select_list.append(questionary.Choice(title=key, value=value))
-        else:
-            select_list.append(questionary.Choice(title=str(c), value=c))
-
     # A falsy value such as 0 or "" is a valid selection; questionary returns None only on cancel
-    return questionary.select(message, choices=select_list, style=CHOICE_STYLE, qmark="").ask()
+    return questionary.select(
+        message, choices=[_to_questionary_choice(c) for c in choices], style=CHOICE_STYLE, qmark=""
+    ).ask()
 
 
 @overload
@@ -118,22 +132,8 @@ def choose_multiple_from_list(
     if not choices:
         return None
 
-    select_list = []
-
-    for c in choices:
-        if isinstance(c, Path):
-            select_list.append(questionary.Choice(title=c.name, value=c))
-        elif isinstance(c, tuple):
-            select_list.append(questionary.Choice(title=c[0], value=c[1]))
-        elif isinstance(c, dict):
-            key = next(iter(c.keys()))
-            value = c[key]
-            select_list.append(questionary.Choice(title=key, value=value))
-        else:
-            select_list.append(questionary.Choice(title=str(c), value=c))
-
     selection = questionary.checkbox(
-        message, choices=select_list, style=CHOICE_STYLE, qmark=""
+        message, choices=[_to_questionary_choice(c) for c in choices], style=CHOICE_STYLE, qmark=""
     ).ask()
 
     if selection is None or not selection:
