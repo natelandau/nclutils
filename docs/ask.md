@@ -6,6 +6,7 @@ The module needs the `ask` extra, which installs `questionary`:
 
 ```bash
 uv add 'nclutils[ask]'
+pip install 'nclutils[ask]'
 ```
 
 If the extra is not installed, `import nclutils.ask` raises `ModuleNotFoundError` with the install command. The other `nclutils` modules do not need the extra.

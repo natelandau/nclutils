@@ -21,7 +21,7 @@ from nclutils import fs                    # module import also works: fs.copy_f
 | Module | Public symbols |
 | --- | --- |
 | `nclutils.pp` | `info`, `success`, `warning`, `error`, `critical`, `dryrun`, `debug`, `trace`, `header`, `kv`, `step`, `configure`, `console`, `err_console`, `get_default`, `set_default`, `Emitter`, `Theme`, `THEME`, `Level`, `LogLevel`, `Verbosity` |
-| `nclutils.ask` | `choose_one_from_list`, `choose_multiple_from_list` |
+| `nclutils.ask` | `choose_one_from_list`, `choose_multiple_from_list` (needs the `nclutils[ask]` extra) |
 | `nclutils.fs` | `copy_file`, `copy_directory`, `backup_path`, `clean_directory`, `find_files`, `find_subdirectories`, `directory_tree`, `find_user_home_dir` |
 | `nclutils.git` | Workflows: `get_repo_state`, `sync_branch`, `fetch`, `stashed`, `prunable_branches`, `delete_branches`. Branches: `current_branch`, `default_branch`, `branch_exists`, `tracking_branch`, `all_local_branches`, `merged_branches`, `gone_branches`, `is_empty_branch`, `ahead_behind`. Repo: `is_git_installed`, `is_git_repo`, `repo_root`, `is_dirty`, `is_rebase_in_progress`, `primary_remote`, `stash_counts`, `run_git`. Worktrees: `add_worktree`, `create_worktree`, `list_worktrees`, `remove_worktree`. Types: `RepoState`, `SyncResult`, `Worktree`, `Remote`, `PrunableBranch`, `PruneReason`, `DeleteOutcome`, `NotARepoError` |
 | `nclutils.net` | `network_available` |
