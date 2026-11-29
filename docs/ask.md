@@ -2,6 +2,14 @@
 
 Two wrappers around [questionary](https://github.com/tmbo/questionary) for the most common interactive prompts: pick one item or pick many. Import them from `nclutils.ask`.
 
+The module needs the `ask` extra, which installs `questionary`:
+
+```bash
+uv add 'nclutils[ask]'
+```
+
+If the extra is not installed, `import nclutils.ask` raises `ModuleNotFoundError` with the install command. The other `nclutils` modules do not need the extra.
+
 ```python
 from nclutils.ask import choose_one_from_list
 

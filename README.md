@@ -19,7 +19,14 @@ uv add nclutils
 pip install nclutils
 ```
 
-The package has two runtime dependencies: [questionary](https://github.com/tmbo/questionary) and [rich](https://github.com/Textualize/rich).
+The package has one runtime dependency: [rich](https://github.com/Textualize/rich).
+
+To use the interactive prompts in `nclutils.ask`, install the `ask` extra. It adds [questionary](https://github.com/tmbo/questionary).
+
+```bash
+uv add 'nclutils[ask]'
+pip install 'nclutils[ask]'
+```
 
 ## Quick start
 
@@ -88,7 +95,7 @@ Each large module has its own guide. The two smallest modules are described in t
 
 | Module             | Summary                                                                                                         | Docs                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `nclutils.ask`     | Single-select and multi-select prompts, built on `questionary`.                                                 | [docs/ask.md](docs/ask.md)                       |
+| `nclutils.ask`     | Single-select and multi-select prompts, built on `questionary`. Needs the `ask` extra.                          | [docs/ask.md](docs/ask.md)                       |
 | `nclutils.fs`      | Copy, back up, search, and show a tree of files and directories.                                                | [docs/fs.md](docs/fs.md)                         |
 | `nclutils.git`     | Git queries and multi-step workflows (sync a branch, prune branches, manage worktrees), built on `nclutils.sh`. | [docs/git.md](docs/git.md)                       |
 | `nclutils.net`     | Network reachability check.                                                                                     | [nclutils.net](#nclutilsnet)                     |

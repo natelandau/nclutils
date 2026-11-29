@@ -49,7 +49,7 @@ Before writing code for one of these tasks, use the listed helper.
 | Long-running step with a spinner | `with pp.step("...") as s: s.sub("...")` | Does not nest; use `s.sub()` for sub-items. |
 | Section header | `pp.header("title")` | Rule line with optional title. |
 | Aligned key/value summary | `pp.kv({"Branch": "main"})` | Hidden on console by `quiet=True`; still logged. |
-| Pick one or several items interactively | `ask.choose_one_from_list` / `choose_multiple_from_list` | Returns `None` on Ctrl-C. |
+| Pick one or several items interactively | `ask.choose_one_from_list` / `choose_multiple_from_list` | Needs the `nclutils[ask]` extra. Returns `None` on Ctrl-C. |
 | Copy a file | `fs.copy_file(src, dst)` | Backs up an existing `dst` by default. Keeps mode, not modification time. Returns `dst`. |
 | Copy a directory | `fs.copy_directory(src, dst)` | Not `shutil.copytree`: an existing `dst` is backed up and replaced, not merged into. Follows symlinks. |
 | Back up a path before changing it | `fs.backup_path(path)` | Writes `path.<timestamp>-<uid>.bak`. Returns `Path \| None`. Does not expand `~`. |

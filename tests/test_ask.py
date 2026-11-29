@@ -1,5 +1,8 @@
 """Tests for the ask module."""
 
+import pkgutil
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -7,7 +10,8 @@ import pytest
 import questionary
 from pytest_mock import MockerFixture
 
-from nclutils.ask import choose_multiple_from_list, choose_one_from_list
+import nclutils
+from nclutils.ask import MISSING_EXTRA_MESSAGE, choose_multiple_from_list, choose_one_from_list
 
 
 def test_choose_from_list_path(mocker: MockerFixture) -> None:
@@ -284,3 +288,41 @@ def test_choose_from_list_returns_falsy_selection(
     # Then: The falsy value comes back
     assert result == falsy_value
     assert result is not None
+
+
+def _import_without_questionary(modules: list[str]) -> subprocess.CompletedProcess[str]:
+    """Import modules in a fresh interpreter where questionary cannot be imported."""
+    code = "import sys; sys.modules['questionary'] = None\n" + "".join(
+        f"import {module}\n" for module in modules
+    )
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+
+
+def test_ask_without_extra_names_the_extra() -> None:
+    """Verify importing nclutils.ask without questionary tells the user which extra to install."""
+    # Given
+    modules = ["nclutils.ask"]
+
+    # When
+    result = _import_without_questionary(modules)
+
+    # Then
+    assert result.returncode != 0
+    assert "ModuleNotFoundError" in result.stderr
+    assert MISSING_EXTRA_MESSAGE in result.stderr
+
+
+def test_other_modules_import_without_questionary() -> None:
+    """Verify every module except ask imports when the ask extra is not installed."""
+    # Given
+    modules = [
+        f"nclutils.{info.name}"
+        for info in pkgutil.iter_modules(nclutils.__path__)
+        if info.name != "ask"
+    ]
+
+    # When
+    result = _import_without_questionary(modules)
+
+    # Then
+    assert result.returncode == 0, result.stderr

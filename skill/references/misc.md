@@ -2,7 +2,7 @@
 
 ## `nclutils.ask`
 
-Interactive prompts built on [`questionary`](https://github.com/tmbo/questionary).
+Interactive prompts built on [`questionary`](https://github.com/tmbo/questionary). Needs the `ask` extra: depend on `nclutils[ask]`, not `nclutils`. Without it, `import nclutils.ask` raises `ModuleNotFoundError`. Other modules do not need the extra.
 
 ```python
 V = TypeVar("V", bound=Path | str | int | float | bool)
