@@ -537,25 +537,31 @@ class _StepCompletion:
 
 
 # Control characters left after escape sequences are removed, such as a bell or a backspace
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# except the tab and newline that lay text out
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 # Wider than any terminal, so a huge line of output is not measured again on every refresh
 _MAX_STATUS_LENGTH = 1000
 
 
-def _status_text(text: str | Text, *, markup: bool) -> Text | None:
-    """Reduce a status to its last non-blank line, or None when every line is blank.
+def _strip_terminal_codes(text: str) -> str:
+    """Remove escape sequences and control characters, keeping tabs and newlines.
 
-    Command output can hold escape sequences that move the cursor, which would corrupt the
-    live display, so strings lose them here.
+    Command output can hold sequences that move the cursor, which would corrupt the live
+    display and the logfile.
     """
+    return _CONTROL_CHARS.sub("", strip_ansi(text))
+
+
+def _status_text(text: str | Text, *, markup: bool) -> Text | None:
+    """Reduce a status to its last non-blank line, or None when every line is blank."""
     lines = text.split("\n") if isinstance(text, Text) else text.splitlines()
     for line in reversed(lines):
         if isinstance(line, Text):
             status = line
             status.expand_tabs(1)
         else:
-            plain = _CONTROL_CHARS.sub("", strip_ansi(line).replace("\t", " ")).strip()
+            plain = _strip_terminal_codes(line).replace("\t", " ").strip()
             status = Text.from_markup(plain) if markup else Text(plain)
         if status.plain.strip():
             return status[:_MAX_STATUS_LENGTH]
@@ -668,12 +674,14 @@ class Step:
         display.
 
         Args:
-            text: Sub-item content. Strings are escaped unless `markup=True`.
+            text: Sub-item content. Strings are escaped unless `markup=True`, and lose
+                escape sequences and control characters. To keep the colors of command
+                output, pass a `Text` from `Text.from_ansi()`.
             markup: When True, parses Rich markup in `text` instead of escaping.
         """
         if isinstance(text, str):
-            sub_markup = text if markup else escape(text)
-            sub_text = Text.from_markup(sub_markup)
+            plain = _strip_terminal_codes(text)
+            sub_text = Text.from_markup(plain if markup else escape(plain))
         else:
             sub_text = text
         self._subs.append(sub_text)

@@ -255,7 +255,14 @@ with pp.step("running migrations") as s:
 
 The logfile also receives a `starting:` line when the step begins and one indented INFO line for each `s.sub()` call. When an exception propagates, the caller reports it.
 
-Items from `s.sub()` show under the spinner and stay under the final line.
+Items from `s.sub()` show under the spinner and stay under the final line. Color codes and control characters are removed from strings. To keep the colors of command output, pass a `Text` object:
+
+```python
+from rich.text import Text
+
+# Text.from_ansi drops lines that end in \r\n
+s.sub(Text.from_ansi(output.replace("\r\n", "\n")))
+```
 
 Pass `ephemeral=True` for progress that must not stay in the output. When the block ends normally or calls `s.skip()`, the spinner and sub-items are cleared and nothing stays on screen. After `s.fail()`, the step is cleared and a `✗ message` line is printed on stderr, so failures stay visible.
 

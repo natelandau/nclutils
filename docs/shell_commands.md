@@ -222,7 +222,7 @@ except ShellCommandError as e:
 | `ShellCommandTimeoutError`  | The process ran longer than `timeout=` and was killed.                                                      |
 | `ShellCommandError`         | The base class of the three exceptions above.                                                               |
 
-`run_command` decodes output as UTF-8. If a command writes bytes that are not valid UTF-8, `run_command` raises `UnicodeDecodeError`, which is not a `ShellCommandError`.
+`run_command` decodes output as UTF-8. If a command writes bytes that are not valid UTF-8, `run_command` raises `UnicodeDecodeError`, which is not a `ShellCommandError`. The invalid output does not stop the command, which runs until it exits or `timeout=` kills it. This error replaces a timeout or exit code error from the same run.
 
 ### `ShellCommandNotFoundError`
 

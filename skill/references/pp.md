@@ -174,7 +174,7 @@ with pp.step("running migrations") as s:
     s.set_success_msg(f"applied {len(pending)} migrations")
 ```
 
-- While running: spinner plus `message` in the info style. `s.sub()` lines render beneath it with tree connectors and stay after the step ends. Each sub is logged at `INFO`, indented two spaces.
+- While running: spinner plus `message` in the info style. `s.sub()` lines render beneath it with tree connectors and stay after the step ends. Each sub is logged at `INFO`, indented two spaces. Strings lose escape sequences and control characters; to keep command colors, pass `Text.from_ansi(output.replace("\r\n", "\n"))` (`from_ansi` drops lines that end in `\r\n`).
 - `s.status(text)` shows one temporary dim line beside the spinner, cut to the terminal width. Each call replaces the last; `None` clears it; blank text is ignored. It vanishes on every outcome and is never logged. Not drawn when output is not a terminal, when soft wrap is on, or when the title fills the line. Strings lose escape sequences and control characters, and only the last non-blank line is used. Safe to call from another thread, so it can take `run_command` output directly:
 
 ```python

@@ -87,6 +87,9 @@ def pump_pipe(
     Designed to run in a worker thread; the caller owns ``buffer`` and must
     not read it until the worker has joined.
 
+    A line that is not valid UTF-8 is skipped, and the pipe is still read to its end:
+    closing it early would kill a command that has more to write.
+
     The sink is flushed after every line so block-buffered redirection
     (e.g., ``> file.log``) still produces real-time output.
 
@@ -99,16 +102,29 @@ def pump_pipe(
             ``buffer``, ``sink``, and ``on_line``.  Pass ``None`` to keep every line.
         on_line: Optional callback that receives each line without its ending. ``\r``
             also ends a line here, unlike for ``buffer`` and ``sink``.
+
+    Raises:
+        UnicodeDecodeError: A line was not valid UTF-8. Raised for the first such line,
+            after the pipe closes.
     """
+    decode_error: UnicodeDecodeError | None = None
+
+    def decode(raw: bytes) -> str | None:
+        nonlocal decode_error
+        try:
+            return _decode_kept(raw, exclude_pattern)
+        except UnicodeDecodeError as e:
+            decode_error = decode_error or e
+            return None
 
     def report(raw: bytes) -> None:
-        line = _decode_kept(raw, exclude_pattern)
+        line = decode(raw)
         if on_line is not None and line is not None:
             on_line(line)
 
     try:
         for raw in pipe if on_line is None else _iter_and_report(pipe, report):
-            line = _decode_kept(raw, exclude_pattern)
+            line = decode(raw)
             if line is None:
                 continue
             buffer.append(line)
@@ -117,3 +133,5 @@ def pump_pipe(
                 sink.flush()
     finally:
         pipe.close()
+    if decode_error is not None:
+        raise decode_error

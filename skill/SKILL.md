@@ -135,7 +135,7 @@ Errors, all subclasses of `ShellCommandError`:
 | `ShellCommandFailedError` | exit code not in `okay_codes` (default `(0,)`), or `cwd` unreachable | `result: CompletedCommand \| None` |
 | `ShellCommandTimeoutError` | `timeout=` exceeded, even with `check=False` | `result: CompletedCommand`, `timeout: float` |
 
-`except ShellCommandError` catches all three. Output that is not valid UTF-8 raises `UnicodeDecodeError`, which is not a `ShellCommandError`.
+`except ShellCommandError` catches all three. Output that is not valid UTF-8 raises `UnicodeDecodeError` after the command ends, which is not a `ShellCommandError`.
 
 ### 3. Use the helper instead of hand-written code
 

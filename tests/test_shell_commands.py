@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import io
 import re
+import sys
 import time
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,6 +23,9 @@ from nclutils.sh import (
     which,
 )
 from nclutils.sh._streaming import pump_pipe
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class TestCompletedCommand:
@@ -484,11 +489,32 @@ class TestRunCommandCapture:
         assert captured.out == ""
         assert captured.err == ""
 
-    def test_invalid_utf8_in_child_output_raises(self) -> None:
-        """Verify non-utf8 child output surfaces UnicodeDecodeError to the caller."""
-        # Given/When/Then: a python child that emits invalid utf-8 bytes
+    @pytest.mark.parametrize("on_line", [None, lambda _line: None], ids=["capture", "on_line"])
+    def test_invalid_utf8_raises_after_the_command_finishes(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture,
+        on_line: Callable[[OutputLine], None] | None,
+    ) -> None:
+        """Verify undecodable output raises only once the command has run to its end."""
+        # Given: a child that writes an invalid line, then more than a pipe holds, then a file
+        finished = tmp_path / "finished"
+        script = (
+            "import pathlib, sys\n"
+            "sys.stdout.buffer.write(b'bad \\xff\\n')\n"
+            "sys.stdout.buffer.flush()\n"
+            "sys.stdout.write('later line\\n' * 20000)\n"
+            "sys.stdout.flush()\n"
+            "pathlib.Path(sys.argv[1]).touch()\n"
+        )
+
+        # When: running it
         with pytest.raises(UnicodeDecodeError):
-            run_command(["python3", "-c", r"import sys; sys.stdout.buffer.write(b'\xff\xfe')"])
+            run_command([sys.executable, "-c", script, str(finished)], stream=True, on_line=on_line)
+
+        # Then: it finished, and every valid line was still streamed
+        assert finished.exists()
+        assert capsys.readouterr().out == "later line\n" * 20000
 
     def test_trailing_newlines_stripped_from_stdout_and_stderr(self) -> None:
         """Verify run_command strips trailing newlines but preserves embedded ones."""
