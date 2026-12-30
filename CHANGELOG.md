@@ -1,3 +1,28 @@
+## v5.0.0 (2026-12-30)
+
+### BREAKING CHANGE
+
+- nclutils.ask needs the ask extra. Depend
+on nclutils[ask] to keep using the prompts. CHOICE_STYLE
+is no longer in nclutils.constants.
+- nclutils.questions, nclutils.network, and
+nclutils.text_processing are removed. Import from
+nclutils.ask, nclutils.net, and nclutils.text instead.
+
+### Feat
+
+- show live command output beside a spinner (#57)
+- **ask**: make questionary an optional extra (#56)
+
+### Fix
+
+- handle non-UTF-8 and escape codes in command output (#58)
+- correct prompt, line-append, and log output bugs (#54)
+
+### Refactor
+
+- remove deprecated module aliases (#55)
+
 ## v4.0.0 (2026-10-12)
 
 ### BREAKING CHANGE
