@@ -25,7 +25,7 @@ from nclutils import fs                    # module import also works: fs.copy_f
 | `nclutils.fs` | `copy_file`, `copy_directory`, `backup_path`, `clean_directory`, `find_files`, `find_subdirectories`, `directory_tree`, `find_user_home_dir` |
 | `nclutils.git` | Workflows: `get_repo_state`, `sync_branch`, `fetch`, `stashed`, `prunable_branches`, `delete_branches`. Branches: `current_branch`, `default_branch`, `branch_exists`, `tracking_branch`, `all_local_branches`, `merged_branches`, `gone_branches`, `is_empty_branch`, `ahead_behind`. Repo: `is_git_installed`, `is_git_repo`, `repo_root`, `is_dirty`, `is_rebase_in_progress`, `primary_remote`, `stash_counts`, `run_git`. Worktrees: `add_worktree`, `create_worktree`, `list_worktrees`, `remove_worktree`. Types: `RepoState`, `SyncResult`, `Worktree`, `Remote`, `PrunableBranch`, `PruneReason`, `DeleteOutcome`, `NotARepoError` |
 | `nclutils.net` | `network_available` |
-| `nclutils.sh` | `run_command`, `run_interactive`, `which`, `CompletedCommand`, `ShellCommandError`, `ShellCommandNotFoundError`, `ShellCommandFailedError`, `ShellCommandTimeoutError` |
+| `nclutils.sh` | `run_command`, `run_interactive`, `which`, `CompletedCommand`, `OutputLine`, `ShellCommandError`, `ShellCommandNotFoundError`, `ShellCommandFailedError`, `ShellCommandTimeoutError` |
 | `nclutils.strings` | `snake_case`, `camel_case`, `kebab_case`, `pascal_case`, `separator_case`, `deburr`, `list_words`, `split_camel_case`, `strip_ansi`, `pad`, `pad_start`, `pad_end`, `random_string`, `int_to_emoji`, `human_size` |
 | `nclutils.text` | `replace_in_file`, `ensure_lines_in_file` |
 | `nclutils.utils` | `iso_timestamp`, `format_iso_timestamp`, `new_uid`, `new_timestamp_uid`, `unique_id`, `check_python_version` |
@@ -47,6 +47,7 @@ Before writing code for one of these tasks, use the listed helper.
 | --- | --- | --- |
 | User-facing console output | `pp.info` / `success` / `warning` / `error` / `critical` / `dryrun` | Rich-based, verbosity gates, optional logfile. `critical` does not raise. |
 | Long-running step with a spinner | `with pp.step("...") as s: s.sub("...")` | Does not nest; use `s.sub()` for sub-items. |
+| Live progress text beside the spinner | `s.status("...")` | Temporary: replaced by the next call, gone when the step ends. With a command: `on_line=lambda line: s.status(line.text)`. |
 | Section header | `pp.header("title")` | Rule line with optional title. |
 | Aligned key/value summary | `pp.kv({"Branch": "main"})` | Hidden on console by `quiet=True`; still logged. |
 | Pick one or several items interactively | `ask.choose_one_from_list` / `choose_multiple_from_list` | Needs the `nclutils[ask]` extra. Returns `None` on Ctrl-C. |
@@ -60,6 +61,7 @@ Before writing code for one of these tasks, use the listed helper.
 | Home directory of the real user | `fs.find_user_home_dir(username=None)` | Uses `SUDO_USER` under sudo. |
 | Run an external command | `sh.run_command(["git", "status"])` | Returns `CompletedCommand`; raises typed errors. See gotcha 2. |
 | Show output live and capture it | `sh.run_command([...], stream=True)` | Writes to the terminal and captures. |
+| React to each output line while a command runs | `sh.run_command([...], on_line=callback)` | `callback(line)` gets `line.text` and `line.source`, on a background thread. |
 | Run an editor, SSH, or interactive shell | `sh.run_interactive([...])` | Inherits stdin/stdout/stderr. Returns the exit code. |
 | Find a binary on PATH | `sh.which("rg")` | Returns `Path \| None`. |
 | Read repo state in one call | `git.get_repo_state()` | Returns `RepoState`: branch, ahead/behind, dirty counts, stash count, rebase flag. |

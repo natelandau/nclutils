@@ -160,6 +160,7 @@ Yielded `Step` methods:
 
 ```python
 s.sub(text: str | Text, *, markup: bool = False) -> None
+s.status(text: str | Text | None, *, markup: bool = False) -> None
 s.set_success_msg(message: str | RenderableType, *, markup: bool = False) -> None
 s.fail(message: str | RenderableType, *, exception: BaseException | bool = False, markup: bool = False) -> NoReturn
 s.skip(message: str | RenderableType, *, markup: bool = False) -> NoReturn
@@ -174,6 +175,13 @@ with pp.step("running migrations") as s:
 ```
 
 - While running: spinner plus `message` in the info style. `s.sub()` lines render beneath it with tree connectors and stay after the step ends. Each sub is logged at `INFO`, indented two spaces.
+- `s.status(text)` shows one temporary dim line beside the spinner, cut to the terminal width. Each call replaces the last; `None` clears it; blank text is ignored. It vanishes on every outcome and is never logged. Not drawn when output is not a terminal, when soft wrap is on, or when the title fills the line. Strings lose escape sequences and control characters, and only the last non-blank line is used. Safe to call from another thread, so it can take `run_command` output directly:
+
+```python
+with pp.step("Update Homebrew") as s:
+    run_command(["brew", "update"], on_line=lambda line: s.status(line.text))
+```
+
 - Renders even when `quiet=True`.
 - Logfile: `starting: <message>` at `INFO` on entry.
 
