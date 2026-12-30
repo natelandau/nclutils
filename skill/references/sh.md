@@ -51,7 +51,7 @@ Run a non-interactive command, capture stdout and stderr separately, return a `C
 | `sudo` | Prepends `"sudo"` to `argv`. Requires cached credentials, `NOPASSWD`, or a TTY for the password prompt. |
 | `on_line` | Called with an `OutputLine` as each line arrives. Independent of `stream`; capture is unchanged. See below. |
 
-Output must be valid UTF-8. Otherwise `UnicodeDecodeError` is raised, which is not a `ShellCommandError`.
+Output must be valid UTF-8. Otherwise `UnicodeDecodeError` is raised, which is not a `ShellCommandError`. The invalid output does not stop the command (`timeout=` still applies); the decode error replaces a timeout or exit-code error.
 
 ### `CompletedCommand`
 

@@ -175,6 +175,14 @@ def run_command(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
     Returns:
         See :class:`CompletedCommand` for the returned shape.
+
+    Raises:
+        ShellCommandNotFoundError: The executable does not exist.
+        ShellCommandFailedError: ``cwd`` is not a directory, the process cannot start, or the
+            exit code is not in ``okay_codes`` while ``check=True``.
+        ShellCommandTimeoutError: The command ran longer than ``timeout``.
+        UnicodeDecodeError: The output is not valid UTF-8. The command is not stopped
+            early, and this is raised in place of a timeout or exit-code error.
     """
     final_argv: list[str] = list(argv)
     if sudo:
