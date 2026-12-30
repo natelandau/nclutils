@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from io import StringIO
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,6 +12,7 @@ from rich.pretty import Pretty
 from rich.table import Table
 from rich.text import Text
 
+from nclutils.pp import THEME
 from nclutils.pp.emitter import Emitter, Level, LogLevel, Theme, Verbosity
 
 if TYPE_CHECKING:
@@ -936,6 +938,35 @@ class TestSubMarkup:
         assert "raw" in text
         assert "[underline]" not in text
         assert "underline" in html
+
+    @pytest.mark.parametrize(
+        ("raw", "markup", "shown"),
+        [
+            pytest.param("\x1b[31mred\x1b[0m", False, "red", id="color"),
+            pytest.param("\x1b[2K\x1b[1Gdone\x07\b", False, "done", id="cursor-control"),
+            pytest.param("\x1b[2K[bold]done[/]", True, "done", id="markup"),
+            pytest.param("one\r\ntwo\tthree", False, "one\ntwo\tthree", id="line-breaks-and-tabs"),
+        ],
+    )
+    def test_sub_removes_escape_codes_from_strings(
+        self, tmp_path: Path, raw: str, markup: bool, shown: str
+    ) -> None:
+        """Verify raw command output reaches neither the display nor the logfile as codes."""
+        # Given an Emitter with a logfile, writing to a plain stream
+        path = tmp_path / "run.log"
+        stream = StringIO()
+        e = Emitter(console=Console(file=stream, theme=THEME), logfile=path)
+
+        # When a sub-item holds raw command output
+        with e.step("compiling") as s:
+            s.sub(raw, markup=markup)
+
+        # Then only the readable text is shown and logged
+        assert "\x1b" not in stream.getvalue()
+        logged = path.read_text(encoding="utf-8")
+        assert "\x1b" not in logged
+        for line in shown.split("\n"):
+            assert line in logged
 
     def test_sub_text_instance_preserves_styling(
         self, make_recording_emitter: RecordingEmitterFactory
