@@ -268,6 +268,27 @@ with pp.step("warming caches", ephemeral=True) as s:
 > [!WARNING]
 > `pp.step()` cannot nest. A second `step()` on the same emitter while one is active raises `RuntimeError`, because Rich's `Live` display cannot stack.
 
+### Show temporary progress
+
+Call `s.status(text)` to show one line of dim text beside the spinner. Use it for progress that has no value after the step ends, such as the latest output of a slow command:
+
+```python
+from nclutils import pp
+from nclutils.sh import run_command
+
+with pp.step("Update Homebrew") as s:
+    run_command(["brew", "update"], on_line=lambda line: s.status(line.text))
+```
+
+Each call replaces the previous status, and `s.status(None)` clears it. The status disappears when the step ends, whatever the outcome, and it is not written to the logfile. For text that must stay on screen, use `s.sub()`.
+
+- The status is cut to the width of the terminal. If the title fills the line, the status is not shown.
+- Color codes and control characters are removed from strings. If the text has more than one line, the last line that is not blank is shown.
+- Blank text is ignored, so blank lines in command output do not clear the status.
+- If output is not a terminal, or if soft wrap is on, the status is not shown.
+
+You can call `s.status()` from another thread.
+
 ### Change the success message
 
 By default, the success line repeats the original message. To show different text, pass `success_msg`:
@@ -561,12 +582,14 @@ Use `step()` in a `with` statement. It gives a `Step` object with these methods:
 
 ```python
 Step.sub(text, *, markup=False) -> None
+Step.status(text, *, markup=False) -> None
 Step.set_success_msg(message, *, markup=False) -> None
 Step.fail(message, *, exception=False, markup=False) -> NoReturn
 Step.skip(message, *, markup=False) -> NoReturn
 ```
 
 - `s.sub()`: add a line under the spinner. It stays under the final line unless the step is ephemeral.
+- `s.status()`: show temporary text beside the spinner. Each call replaces the last one. `None` clears it.
 - `s.set_success_msg()`: set the success message. It does not end the block.
 - `s.fail()`: end the block with a failure. Pass `exception=` to write a traceback to the logfile.
 - `s.skip()`: end the block with a skip.

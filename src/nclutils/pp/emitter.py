@@ -10,6 +10,7 @@ terminal, no instance threading.
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import time
 import traceback as _traceback
@@ -25,6 +26,8 @@ from rich.protocol import is_renderable
 from rich.spinner import Spinner
 from rich.text import Text
 from rich.theme import Theme as RichTheme
+
+from nclutils.strings import strip_ansi
 
 from ._logsink import _LogSink, _render_renderable_to_plain
 from .constants import LogLevel, Verbosity
@@ -533,6 +536,32 @@ class _StepCompletion:
     markup: bool
 
 
+# Control characters left after escape sequences are removed, such as a bell or a backspace
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+# Wider than any terminal, so a huge line of output is not measured again on every refresh
+_MAX_STATUS_LENGTH = 1000
+
+
+def _status_text(text: str | Text, *, markup: bool) -> Text | None:
+    """Reduce a status to its last non-blank line, or None when every line is blank.
+
+    Command output can hold escape sequences that move the cursor, which would corrupt the
+    live display, so strings lose them here.
+    """
+    lines = text.split("\n") if isinstance(text, Text) else text.splitlines()
+    for line in reversed(lines):
+        if isinstance(line, Text):
+            status = line
+            status.expand_tabs(1)
+        else:
+            plain = _CONTROL_CHARS.sub("", strip_ansi(line).replace("\t", " ")).strip()
+            status = Text.from_markup(plain) if markup else Text(plain)
+        if status.plain.strip():
+            return status[:_MAX_STATUS_LENGTH]
+    return None
+
+
 class Step:
     """Live-updating display for a step's spinner header and streamed sub-items."""
 
@@ -546,12 +575,13 @@ class Step:
         soft_wrap: bool = False,
     ) -> None:
         header_text = _build_message_text(message, style=header_style, markup=markup)
-        self.header: RenderableType = Spinner(
+        self.header = Spinner(
             "dots",
             text=header_text if header_text is not None else message,
         )
         self._soft_wrap = soft_wrap
         self._subs: list[Text] = []
+        self._status: Text | None = None
         self._logsink: _LogSink | None = logsink
         self._completion: _StepCompletion | None = None
         self.success_msg_override: tuple[str | RenderableType, bool] | None = None
@@ -655,6 +685,49 @@ class Step:
                 details=None,
             )
 
+    def status(self, text: str | Text | None, *, markup: bool = False) -> None:
+        """Show temporary text beside the spinner, replacing any earlier status.
+
+        Use for progress that has no lasting value, such as the latest line of a running
+        command. The status is cut to one line, disappears however the step ends, and is
+        never logged. It is not shown when output is not a terminal or the step soft-wraps.
+        Use `sub()` for text that must remain. Safe to call from another thread.
+
+        Args:
+            text: Status text. Escape sequences and control characters are removed from a
+                string, and the last non-blank line is used. Blank text is ignored. None
+                clears the status.
+            markup: When True, parses Rich markup in a `str` `text` instead of escaping.
+        """
+        if text is None:
+            self._status = None
+            return
+        status = _status_text(text, markup=markup)
+        if status is not None:
+            self._status = status
+
+    def _running_header(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        """Yield the spinner with the status beside it, or below a title that is not one line."""
+        # Read once: another thread can replace the status during a refresh
+        status = self._status
+        if status is None or self._soft_wrap or not console.is_terminal:
+            yield self.header
+            return
+
+        line = self.header.render(console.get_time())
+        if not isinstance(line, Text) or "\n" in line.plain:
+            yield line
+            line = Text()
+        # A tab measures as no cells but is drawn as several
+        line.expand_tabs(console.tab_size)
+        room = options.max_width - line.cell_len - 2
+        if room >= 1:
+            shown = status.copy()
+            shown.truncate(room, overflow="crop" if _ascii_required(console) else "ellipsis")
+            line.append("  ")
+            line.append_text(Text(style="dim").append_text(shown))
+        yield line
+
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         """Yield header (or spinner) then sub-items. Live drives this on every refresh tick."""
         ascii_mode = _ascii_required(console)
@@ -668,7 +741,7 @@ class Step:
             # fall back to the raw renderable so styling is not silently dropped.
             yield header if header is not None else c.message
         else:
-            yield self.header
+            yield from self._running_header(console, options)
 
         if ascii_mode:
             # ASCII fallback: simple `- ` prefix on every sub-item, no tree connectors.

@@ -12,6 +12,8 @@ maintainers can spot visual regressions after changes to the module.
 
 from __future__ import annotations
 
+import time
+
 from nclutils import pp
 from nclutils.pp import Emitter, Level, Theme, Verbosity
 
@@ -64,16 +66,14 @@ def _steps() -> None:
         s.sub("api.py")
         s.sub("cli.py")
 
-    try:
-        with pp.step(
-            "uploading artifact",
-            failure_msg="upload aborted (network error)",
-        ) as s:
-            s.sub("packing tarball")
-            msg = "boom"
-            raise RuntimeError(msg)  # noqa: TRY301 -- intentional, exercises failure_msg path
-    except RuntimeError:
-        pass
+    with pp.step("checking sources") as s:
+        for name in ("api.py", "cli.py"):
+            s.status(f"reading {name}")
+            time.sleep(0.5)
+
+    with pp.step("uploading artifact") as s:
+        s.sub("packing tarball")
+        s.fail("upload aborted (network error)")
 
 
 def _details_simple() -> None:

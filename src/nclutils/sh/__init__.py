@@ -6,10 +6,11 @@ from .errors import (
     ShellCommandNotFoundError,
     ShellCommandTimeoutError,
 )
-from .shell_command import CompletedCommand, run_command, run_interactive, which
+from .shell_command import CompletedCommand, OutputLine, run_command, run_interactive, which
 
 __all__ = [
     "CompletedCommand",
+    "OutputLine",
     "ShellCommandError",
     "ShellCommandFailedError",
     "ShellCommandNotFoundError",

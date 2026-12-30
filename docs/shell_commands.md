@@ -59,6 +59,43 @@ print(f"finished in {result.duration:.1f}s")
 > [!NOTE]
 > `run_command` reads stdout and stderr separately. Lines keep their order within each stream, but the order between the two streams is not fixed. If you need one stream in the order that the command wrote it, run the command through `sh -c "... 2>&1"` and read `result.stdout`.
 
+## Reacting to each line
+
+Pass `on_line=` to run your own code for each line of output while the command runs. Use it to show progress or to watch for a message.
+
+```python
+from nclutils.sh import OutputLine, run_command
+
+
+def report_error(line: OutputLine) -> None:
+    if line.source == "stderr":
+        print(f"rsync: {line.text}")
+
+
+run_command(["rsync", "-av", "src/", "dst/"], on_line=report_error)
+```
+
+The callback receives an `OutputLine` with two fields. `text` is the line without its line ending, and `source` is `"stdout"` or `"stderr"`. Color codes stay in `text`. To remove them, use `nclutils.strings.strip_ansi`.
+
+- A carriage return (`\r`) also ends a line, so each update of a progress bar is one call.
+- Blank lines are reported.
+- Lines that match `exclude_regex=` are not reported.
+- `on_line=` does not change the captured output, and you can combine it with `stream=True`.
+
+> [!NOTE]
+> Calls run on a background thread, one at a time. The command waits when its output is not read, so a slow callback makes the command slower.
+
+To show the latest line beside a spinner, connect the callback to a step. See [Show temporary progress](pp.md#show-temporary-progress).
+
+```python
+from nclutils import pp
+
+with pp.step("Update Homebrew") as s:
+    run_command(["brew", "update"], on_line=lambda line: s.status(line.text))
+```
+
+If the callback raises an exception, `run_command` does not call it again. The command runs to its end, and then `run_command` raises the exception from the callback, even if the command also failed or timed out.
+
 ## Options
 
 All options are keyword-only.
@@ -270,10 +307,11 @@ The logger shows nothing until the host application attaches a handler. It is se
 
 ## API reference
 
-- `run_command(argv: Sequence[str], *, cwd: Path | str | None = None, env: Mapping[str, str] | None = None, input: str | bytes | None = None, timeout: float | None = None, exclude_regex: str | None = None, stream: bool = False, check: bool = True, okay_codes: tuple[int, ...] = (0,), sudo: bool = False) -> CompletedCommand`. Run a non-interactive command and return the captured output. Raises `ShellCommandNotFoundError`, `ShellCommandFailedError`, or `ShellCommandTimeoutError`.
+- `run_command(argv: Sequence[str], *, cwd: Path | str | None = None, env: Mapping[str, str] | None = None, input: str | bytes | None = None, timeout: float | None = None, exclude_regex: str | None = None, stream: bool = False, check: bool = True, okay_codes: tuple[int, ...] = (0,), sudo: bool = False, on_line: Callable[[OutputLine], None] | None = None) -> CompletedCommand`. Run a non-interactive command and return the captured output. Raises `ShellCommandNotFoundError`, `ShellCommandFailedError`, or `ShellCommandTimeoutError`.
 - `run_interactive(argv: Sequence[str], *, cwd: Path | str | None = None, env: Mapping[str, str] | None = None, sudo: bool = False, check: bool = True) -> int`. Run a command in the parent's terminal and return the exit code. Raises `ShellCommandNotFoundError` or `ShellCommandFailedError`.
 - `which(cmd: str) -> Path | None`. Return the path of an executable on `PATH`, or `None` if it is not found.
 - `CompletedCommand`. Frozen dataclass returned by `run_command`. Fields: `argv`, `returncode`, `stdout`, `stderr`, `duration`, `cwd`. Properties: `ok`, `command_line`, `stdout_lines`, `stderr_lines`.
+- `OutputLine`. Frozen dataclass passed to `on_line=`. Fields: `text: str`, `source: Literal["stdout", "stderr"]`.
 - `ShellCommandError`. Base class for all `nclutils.sh` exceptions.
 - `ShellCommandNotFoundError`. Raised when the executable is not found. Has `argv: tuple[str, ...]`.
 - `ShellCommandFailedError`. Raised when the exit code is not accepted or the process cannot start. Has `result: CompletedCommand | None`.

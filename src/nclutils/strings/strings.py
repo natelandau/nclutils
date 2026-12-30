@@ -78,7 +78,15 @@ DEBURRED_LETTERS = {
 # Compiled regexes
 RE_APOS = re.compile(RS_APOS)
 RS_LATIN1 = re.compile(r"[\xc0-\xff]")
-ANSI_CHARS = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -\/]*[@-~]")
+ANSI_CHARS = re.compile(
+    r"""
+    (?:\x9B|\x1B\[)[0-?]*[ -/]*[@-~]               # CSI: colors, cursor movement
+    | \x1B[\]PX^_][^\x07\x1B\r\n]*(?:\x07|\x1B\\)  # OSC and other strings: hyperlinks, titles
+    | \x1B[ -/]+[0-~]                              # charset selection
+    | \x1B[0-OQ-WYZ\\`-~]                          # two-character sequences: cursor save, reset
+    """,
+    re.VERBOSE,
+)
 
 _BYTES_PER_UNIT = 1000
 _SIZE_UNITS = ("B", "kB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB")

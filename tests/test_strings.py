@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from nclutils.strings import human_size, random_string
+from nclutils.strings import human_size, random_string, strip_ansi
 
 
 def test_random_string() -> None:
@@ -94,3 +94,21 @@ def test_human_size_accepts_float() -> None:
 
     # Then it is divided into the appropriate unit
     assert result == "2.0 kB"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("\x1b]0;title\x07text", "text", id="terminated"),
+        pytest.param("\x1b]0;title\nkept\x07", "\x1b]0;title\nkept\x07", id="unterminated"),
+    ],
+)
+def test_strip_ansi_never_removes_text_on_later_lines(text: str, expected: str) -> None:
+    """Verify an escape sequence with no ending does not take the lines after it."""
+    # Given text with a window title sequence
+
+    # When stripping escape sequences
+    result = strip_ansi(text)
+
+    # Then only a sequence that ends on its own line is removed
+    assert result == expected
