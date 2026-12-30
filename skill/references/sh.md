@@ -17,6 +17,7 @@ run_command(
     check: bool = True,
     okay_codes: tuple[int, ...] = (0,),
     sudo: bool = False,
+    on_line: Callable[[OutputLine], None] | None = None,
 ) -> CompletedCommand
 
 run_interactive(
@@ -43,11 +44,12 @@ Run a non-interactive command, capture stdout and stderr separately, return a `C
 | `env` | Replaces the child environment. Extend with `{**os.environ, "KEY": "value"}`. |
 | `input` | Written to stdin, then stdin closed. `str` encoded UTF-8. Without `input`, stdin is the null device. Over ~64 KB of input with a child that also writes output can deadlock; use shell redirection instead. |
 | `timeout` | Seconds. On overrun: process killed, `ShellCommandTimeoutError` raised, also with `check=False`. |
-| `exclude_regex` | Drops every line where `re.search` matches, from captured output and streamed output. |
+| `exclude_regex` | Drops every line where `re.search` matches, from captured output, streamed output, and `on_line` calls. |
 | `stream` | `True`: copy output live to `sys.stdout` / `sys.stderr` while capturing. Order within each stream is kept; interleaving between them is not. For one ordered stream: `["sh", "-c", "cmd 2>&1"]`. |
 | `check` | `True`: exit code outside `okay_codes` raises `ShellCommandFailedError`. `False`: no exit-code check. |
 | `okay_codes` | Exit codes accepted when `check=True`. `(0, 1)` for `grep` (no match) or `diff` (files differ). |
 | `sudo` | Prepends `"sudo"` to `argv`. Requires cached credentials, `NOPASSWD`, or a TTY for the password prompt. |
+| `on_line` | Called with an `OutputLine` as each line arrives. Independent of `stream`; capture is unchanged. See below. |
 
 Output must be valid UTF-8. Otherwise `UnicodeDecodeError` is raised, which is not a `ShellCommandError`.
 
@@ -67,6 +69,22 @@ Frozen dataclass.
 | `command_line` | `str` (property) | `shlex.join(argv)`, safe to paste into a shell. |
 | `stdout_lines` | `list[str]` (property) | `stdout.splitlines()`, rebuilt on each access. |
 | `stderr_lines` | `list[str]` (property) | `stderr.splitlines()`, rebuilt on each access. |
+
+### `on_line` and `OutputLine`
+
+`OutputLine` is a frozen dataclass: `text: str` (no line ending, color codes kept) and `source: Literal["stdout", "stderr"]`.
+
+- `\n`, `\r\n`, and `\r` each end a line, so a `\r` progress bar reports every update. Blank lines are reported.
+- `exclude_regex` is matched against each reported line. Captured output is matched per `\n` line.
+- Calls run on a background thread and never overlap. All finish before `run_command` returns or raises. A slow callback slows the command.
+- A callback exception does not stop the command. No further calls are made, and the exception is raised after the command ends, in place of `ShellCommandFailedError` or `ShellCommandTimeoutError`.
+
+Show the latest line beside a `pp.step()` spinner:
+
+```python
+with pp.step("Update Homebrew") as s:
+    run_command(["brew", "update"], on_line=lambda line: s.status(line.text))
+```
 
 ## `run_interactive`
 

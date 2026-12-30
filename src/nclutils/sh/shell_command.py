@@ -11,8 +11,9 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Literal
 
 from ._streaming import pump_pipe
 from .errors import (
@@ -22,9 +23,20 @@ from .errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 logger = logging.getLogger("nclutils.sh")
+
+
+@dataclass(frozen=True, slots=True)
+class OutputLine:
+    """One line of a running command's output, as passed to ``run_command(on_line=...)``.
+
+    ``text`` has no line ending and keeps any color codes the command wrote.
+    """
+
+    text: str
+    source: Literal["stdout", "stderr"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +75,30 @@ class CompletedCommand:
     def stderr_lines(self) -> list[str]:
         """Return ``stderr`` split into lines. Recomputed on each access; bind locally to iterate twice."""
         return self.stderr.splitlines()
+
+
+class _LineCallback:
+    """Guard a caller's ``on_line`` callback, which both reader threads share.
+
+    Calls are serialized so the callback needs no locking of its own. An exception is held
+    rather than raised, because a reader thread that stops early blocks the command on a
+    full pipe or kills it with a broken one.
+    """
+
+    def __init__(self, on_line: Callable[[OutputLine], None]) -> None:
+        self._on_line = on_line
+        self._lock = threading.Lock()
+        self.error: BaseException | None = None
+
+    def report(self, text: str, source: Literal["stdout", "stderr"]) -> None:
+        """Pass one line to the callback, unless an earlier call failed."""
+        with self._lock:
+            if self.error is not None:
+                return
+            try:
+                self._on_line(OutputLine(text=text, source=source))
+            except BaseException as e:  # noqa: BLE001 -- held for run_command to raise
+                self.error = e
 
 
 def which(cmd: str) -> Path | None:
@@ -109,8 +145,9 @@ def run_command(  # noqa: C901, PLR0912, PLR0913, PLR0915
     check: bool = True,
     okay_codes: tuple[int, ...] = (0,),
     sudo: bool = False,
+    on_line: Callable[[OutputLine], None] | None = None,
 ) -> CompletedCommand:
-    """Run a shell command and return a structured CompletedCommand.
+    r"""Run a shell command and return a structured CompletedCommand.
 
     Use this for non-interactive commands. For commands that need a real terminal
     (vim, less, ssh), use :func:`run_interactive` instead (added in a later task).
@@ -130,6 +167,11 @@ def run_command(  # noqa: C901, PLR0912, PLR0913, PLR0915
         check: When True (default), a returncode not in ``okay_codes`` raises FailedError.
         okay_codes: Returncodes treated as success when ``check=True``.
         sudo: When True, prepends ``["sudo"]`` to argv.
+        on_line: Called with each :class:`OutputLine` as it arrives, for example to show
+            progress. ``\n``, ``\r\n``, and ``\r`` each end a line. Calls run on a background
+            thread, never overlap, and all finish before this function returns or raises. If
+            the callback raises, the command still runs to its end, and then the callback's
+            exception is raised in place of a timeout or exit-code error.
 
     Returns:
         See :class:`CompletedCommand` for the returned shape.
@@ -197,33 +239,29 @@ def run_command(  # noqa: C901, PLR0912, PLR0913, PLR0915
         _msg = "Popen did not open stdout/stderr pipes as expected"
         raise RuntimeError(_msg)
 
-    out_exc: list[BaseException | None] = [None]
-    err_exc: list[BaseException | None] = [None]
+    callback = _LineCallback(on_line) if on_line is not None else None
 
-    def _drain_stdout() -> None:
+    reader_errors: dict[str, BaseException] = {}
+
+    def _drain(
+        pipe: IO[bytes],
+        buffer: list[str],
+        sink: IO[str] | None,
+        source: Literal["stdout", "stderr"],
+    ) -> None:
         try:
             pump_pipe(
-                pipe=out_pipe,
-                buffer=stdout_lines,
-                sink=sout_sink,
+                pipe=pipe,
+                buffer=buffer,
+                sink=sink,
                 exclude_pattern=exclude_pattern,
+                on_line=partial(callback.report, source=source) if callback else None,
             )
         except BaseException as e:  # noqa: BLE001 -- capture and re-raise from caller
-            out_exc[0] = e
+            reader_errors[source] = e
 
-    def _drain_stderr() -> None:
-        try:
-            pump_pipe(
-                pipe=err_pipe,
-                buffer=stderr_lines,
-                sink=serr_sink,
-                exclude_pattern=exclude_pattern,
-            )
-        except BaseException as e:  # noqa: BLE001 -- capture and re-raise from caller
-            err_exc[0] = e
-
-    t_out = threading.Thread(target=_drain_stdout)
-    t_err = threading.Thread(target=_drain_stderr)
+    t_out = threading.Thread(target=_drain, args=(out_pipe, stdout_lines, sout_sink, "stdout"))
+    t_err = threading.Thread(target=_drain, args=(err_pipe, stderr_lines, serr_sink, "stderr"))
     t_out.start()
     t_err.start()
 
@@ -240,10 +278,11 @@ def run_command(  # noqa: C901, PLR0912, PLR0913, PLR0915
 
     # Surface any pump-thread exception (e.g., UnicodeDecodeError) before evaluating
     # the timeout/check branches so a decode error isn't masked by a normal exit.
-    if out_exc[0] is not None:
-        raise out_exc[0]
-    if err_exc[0] is not None:
-        raise err_exc[0]
+    for source in ("stdout", "stderr"):
+        if source in reader_errors:
+            raise reader_errors[source]
+    if callback is not None and callback.error is not None:
+        raise callback.error
 
     duration = time.monotonic() - started
     result = CompletedCommand(

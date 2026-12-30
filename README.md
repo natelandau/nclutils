@@ -77,7 +77,7 @@ from nclutils.ask import choose_one_from_list
 from nclutils.fs import copy_file, find_files
 from nclutils.git import current_branch, is_dirty
 from nclutils.net import network_available
-from nclutils.sh import CompletedCommand, ShellCommandError, run_command, run_interactive, which
+from nclutils.sh import CompletedCommand, OutputLine, ShellCommandError, run_command, run_interactive, which
 from nclutils.strings import camel_case, deburr
 from nclutils.text import replace_in_file
 from nclutils.utils import iso_timestamp, unique_id

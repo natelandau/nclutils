@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+import time
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pytest
 
 from nclutils.sh import (
     CompletedCommand,
+    OutputLine,
     ShellCommandError,
     ShellCommandFailedError,
     ShellCommandNotFoundError,
@@ -207,6 +209,22 @@ class TestWhich:
         assert result is None
 
 
+class ChunkedPipe:
+    """Stand in for a pipe whose reads return fixed chunks, so a test controls each split."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = iter(chunks)
+        self.closed = False
+
+    def read1(self, _size: int = -1, /) -> bytes:
+        """Return the next chunk, or empty bytes at the end."""
+        return next(self._chunks, b"")
+
+    def close(self) -> None:
+        """Record that the reader closed the pipe."""
+        self.closed = True
+
+
 class TestStreamingPump:
     """Tests for pump_pipe."""
 
@@ -293,6 +311,31 @@ class TestStreamingPump:
 
         # Then: the trailing line is included as-is
         assert buffer == ["a\n", "no-newline-end"]
+
+    @pytest.mark.parametrize(
+        ("chunks", "reported", "buffered"),
+        [
+            pytest.param([b"a\r", b"\nb\n"], ["a", "b"], ["a\r\n", "b\n"], id="crlf"),
+            pytest.param([b"\xc3", b"\xa9\n"], ["\u00e9"], ["\u00e9\n"], id="multibyte"),
+            pytest.param([b"par", b"tial"], ["partial"], ["partial"], id="no-newline"),
+        ],
+    )
+    def test_on_line_joins_text_split_across_reads(
+        self, chunks: list[bytes], reported: list[str], buffered: list[str]
+    ) -> None:
+        """Verify a line, character, or line ending split across reads is handled once."""
+        # Given: a pipe that splits its output at an awkward place
+        pipe = ChunkedPipe(chunks)
+        buffer: list[str] = []
+        lines: list[str] = []
+
+        # When: pumping with a line callback
+        pump_pipe(pipe=pipe, buffer=buffer, sink=None, exclude_pattern=None, on_line=lines.append)
+
+        # Then: the callback and the buffer each see whole lines
+        assert lines == reported
+        assert buffer == buffered
+        assert pipe.closed
 
 
 class TestRunCommandCapture:
@@ -562,6 +605,128 @@ class TestRunCommandStreaming:
         assert "a\n" in result.stdout
         assert "b" not in result.stdout
         assert result.stdout.endswith("c")
+
+
+class TestRunCommandOnLine:
+    """Tests for run_command's on_line callback."""
+
+    @pytest.mark.parametrize(
+        ("output", "expected"),
+        [
+            pytest.param(r"a\nb\n", ["a", "b"], id="lf"),
+            pytest.param(r"a\r\nb\r\n", ["a", "b"], id="crlf"),
+            pytest.param(r"a\rb\r", ["a", "b"], id="cr"),
+            pytest.param(r"a\nb", ["a", "b"], id="unterminated"),
+            pytest.param(r"a\n\nb\n", ["a", "", "b"], id="blank-line"),
+        ],
+    )
+    def test_reports_each_line_without_its_ending(self, output: str, expected: list[str]) -> None:
+        """Verify every kind of line ending produces one report per line."""
+        # Given: a collector
+        lines: list[OutputLine] = []
+
+        # When: running a command that writes the output
+        run_command(["printf", output], on_line=lines.append)
+
+        # Then: each line is reported once, in order
+        assert [line.text for line in lines] == expected
+
+    def test_names_the_source(self) -> None:
+        """Verify each line says which stream it came from."""
+        # Given/When: a command that writes to both streams
+        lines: list[OutputLine] = []
+        run_command(["sh", "-c", "echo out; echo err >&2"], on_line=lines.append)
+
+        # Then: each line carries its stream's name
+        assert {(line.text, line.source) for line in lines} == {
+            ("out", "stdout"),
+            ("err", "stderr"),
+        }
+
+    def test_reports_a_carriage_return_line_while_the_command_runs(self, tmp_path: Path) -> None:
+        """Verify a progress line that ends in a carriage return arrives before the exit."""
+        # Given: a command that succeeds only if the callback answers its first line
+        answered = tmp_path / "answered"
+        script = (
+            "printf '10%%\\r'; "
+            'for _ in $(seq 100); do [ -e "$0" ] && exit 0; sleep 0.05; done; exit 1'
+        )
+
+        # When: the callback creates the file the command waits for
+        result = run_command(
+            ["sh", "-c", script, str(answered)],
+            check=False,
+            on_line=lambda _line: answered.touch(),
+        )
+
+        # Then: the command saw the answer
+        assert result.ok
+
+    def test_capture_and_stream_are_unchanged(self, capsys: pytest.CaptureFixture) -> None:
+        """Verify on_line does not alter captured or streamed output."""
+        # Given: output that mixes line endings
+        argv = ["printf", r"a\rb\r\nc"]
+
+        # When: running it with and without a callback
+        plain = run_command(argv, stream=True)
+        plain_streamed = capsys.readouterr()
+        observed = run_command(argv, stream=True, on_line=lambda _line: None)
+        observed_streamed = capsys.readouterr()
+
+        # Then: both runs captured and streamed the same text
+        assert observed.stdout == plain.stdout
+        assert observed_streamed == plain_streamed
+
+    def test_exclude_regex_applies_to_each_reported_line(self) -> None:
+        """Verify a carriage-return line that matches exclude_regex is not reported."""
+        # Given/When: three progress lines, one of which matches
+        lines: list[OutputLine] = []
+        run_command(["printf", r"keep\rdrop\rkeep2\n"], exclude_regex="^drop", on_line=lines.append)
+
+        # Then: only the matching line is missing
+        assert [line.text for line in lines] == ["keep", "keep2"]
+
+    def test_callback_error_is_raised_after_the_command_finishes(self, tmp_path: Path) -> None:
+        """Verify a failing callback lets the command finish, then takes precedence."""
+        # Given: a callback that always fails, and a command that also fails
+        finished = tmp_path / "finished"
+        calls: list[OutputLine] = []
+
+        def fail(line: OutputLine) -> None:
+            calls.append(line)
+            msg = "boom"
+            raise ValueError(msg)
+
+        # When: running the command
+        with pytest.raises(ValueError, match="boom"):
+            run_command(
+                ["sh", "-c", 'echo a; echo b; touch "$0"; exit 3', str(finished)], on_line=fail
+            )
+
+        # Then: the command ran to its end and the callback was not called again
+        assert finished.exists()
+        assert len(calls) == 1
+
+    def test_calls_never_overlap(self) -> None:
+        """Verify output on both streams at once never runs the callback concurrently."""
+        # Given: a slow callback that records whether another call is in progress
+        active: list[OutputLine] = []
+        overlaps: list[OutputLine] = []
+
+        def observe(line: OutputLine) -> None:
+            if active:
+                overlaps.append(line)
+            active.append(line)
+            time.sleep(0.001)
+            active.remove(line)
+
+        # When: a command writes to both streams
+        run_command(
+            ["sh", "-c", "for i in $(seq 50); do echo o$i; echo e$i >&2; done"], on_line=observe
+        )
+
+        # Then: no call started inside another
+        assert overlaps == []
 
 
 class TestRunInteractive:
